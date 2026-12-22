@@ -7,7 +7,7 @@ import groq from "./netlify/functions/groq.mjs";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const port = Number(process.env.PORT || 8000);
-const publicFiles = { "/": "index.html", "/index.html": "index.html", "/styles.css": "styles.css", "/app.js": "app.js", "/voice.js": "voice.js", "/avatar-check.js": "avatar-check.js", "/config.js": "config.js" };
+const publicFiles = { "/": "index.html", "/index.html": "index.html", "/styles.css": "styles.css", "/app.js": "app.js", "/voice.js": "voice.js", "/avatar-check.js": "avatar-check.js", "/config.js": "config.js", "/actions.js": "actions.js", "/avatar.glb": "avatar.glb" };
 const mime = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8" };
 
 try {

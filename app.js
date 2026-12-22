@@ -1,6 +1,7 @@
 import { Voice, splitSentences } from "./voice.js";
 import { checkAvatar } from "./avatar-check.js";
 import { PROXY_URL } from "./config.js";
+import { parseActions, runActions } from "./actions.js";
 
 const SAMPLE_AVATAR = "https://cdn.jsdelivr.net/gh/met4citizen/TalkingHead@v1.7.0/avatars/brunette.glb";
 const $ = (id) => document.getElementById(id);
@@ -310,6 +311,20 @@ const runTurn = async (text) => {
   const chatId = state.chatId;
   $("prompt").value = "";
   addMessage("user", prompt);
+
+  // Commands are done right away, without waiting for the AI.
+  const { actions, onlyCommands } = parseActions(prompt);
+  if (actions.length && state.avatarReady) {
+    const problems = await runActions(state.head, actions, $("camera-view").value);
+    problems.forEach((p) => log(p, "warn"));
+    if (onlyCommands) {
+      state.busy = false;
+      addMessage("assistant", problems[0] || "Okay.");
+      setStatus("Ready");
+      if (actions.some((x) => x.name === "😂")) await speak("Ha ha ha ha!");
+      return;
+    }
+  }
   setStatus("Thinking");
   prepareVoice(); // load while the AI is thinking, not after
   let answer;
@@ -417,7 +432,16 @@ if (SpeechRecognition) {
   state.recognition = new SpeechRecognition();
   state.recognition.interimResults = true;
   state.recognition.onstart = () => { state.heard = ""; $("mic-btn").classList.add("recording"); $("mic-btn").textContent = "■"; setStatus("Listening"); };
+  // Tell the user when the microphone delivers no sound at all.
+  let micTimer;
+  state.recognition.onsoundstart = () => clearTimeout(micTimer);
+  state.recognition.addEventListener("end", () => clearTimeout(micTimer));
+  state.recognition.addEventListener("start", () => {
+    clearTimeout(micTimer);
+    micTimer = setTimeout(() => showError("The microphone is on but no sound is reaching it. Check the selected microphone in the browser's site settings and in your computer's sound input."), 7000);
+  });
   state.recognition.onresult = (e) => {
+    clearTimeout(micTimer);
     let finalText = "", interim = "";
     for (let i = e.resultIndex; i < e.results.length; i++) {
       if (e.results[i].isFinal) finalText += e.results[i][0].transcript;
@@ -470,3 +494,5 @@ $("voice-chat").addEventListener("click", () => setVoiceChat(!state.voiceChat));
 
 checkProxy();
 log("Workbench ready. Load an avatar to begin.");
+// Load the site's own avatar automatically when avatar.glb is in the repository.
+fetch("./avatar.glb", { method: "HEAD" }).then((r) => { if (r.ok && !state.avatarReady) loadAvatar("./avatar.glb", "avatar.glb"); }).catch(() => {});
