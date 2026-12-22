@@ -139,5 +139,11 @@ export function splitSentences(text, max = 220) {
     }
     if (part) chunks.push(part);
   }
+  if (chunks[0]?.length > 60) {
+    const head = chunks[0].slice(0, 60);
+    const comma = head.lastIndexOf(", ");
+    const cut = comma > 15 ? comma + 1 : head.lastIndexOf(" ");
+    if (cut > 15) chunks.splice(0, 1, chunks[0].slice(0, cut), chunks[0].slice(cut).trim());
+  }
   return chunks;
 }

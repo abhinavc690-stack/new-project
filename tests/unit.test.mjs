@@ -33,6 +33,12 @@ test("returns the answer and never the key; ignores client system prompts", asyn
   assert.equal(response.headers.get("access-control-allow-origin"), site);
 });
 
+test("starts with a short chunk so speech begins sooner", () => {
+  const chunks = splitSentences("Well, that is a good question, and the answer depends on several different things that matter.");
+  assert.ok(chunks[0].length <= 60);
+  assert.equal(chunks.join(" "), "Well, that is a good question, and the answer depends on several different things that matter.");
+});
+
 test("splits long replies without losing words", () => {
   const text = "Hello there. " + "word ".repeat(120) + "Done!";
   const chunks = splitSentences(text);

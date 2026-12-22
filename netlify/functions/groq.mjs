@@ -1,6 +1,6 @@
 // Server-side Groq proxy. The key is read from the GROQ_API_KEY environment variable only.
 const MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
-const SYSTEM = "You are a friendly voice assistant shown as a 3D avatar. Reply in English, in plain spoken sentences with no markdown, lists or emoji. Keep answers under 120 words unless asked for detail.";
+const SYSTEM = "You are a friendly voice assistant shown as a 3D avatar. Reply in English, in plain spoken sentences with no markdown, lists or emoji. Answer in one or two short sentences, under 35 words, unless asked for detail. Start with a very short sentence.";
 const DEFAULT_ORIGINS = "https://abhinavc690-stack.github.io";
 
 export default async function handler(request) {

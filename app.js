@@ -45,6 +45,11 @@ const voice = new Voice(({ loaded, total }) => {
   if (total) $("voice-status").textContent = "Downloading " + Math.round(loaded / total * 100) + "%";
 });
 const chosenDevice = () => $("voice-device").value;
+try { if (localStorage.getItem("talkinghead_voice_device") === "webgpu" && navigator.gpu) $("voice-device").value = "webgpu"; } catch {}
+$("voice-device").addEventListener("change", () => {
+  try { localStorage.setItem("talkinghead_voice_device", chosenDevice()); } catch {}
+  loadVoice().catch((error) => showError("Voice failed to load: " + error.message));
+});
 
 const loadVoice = async () => {
   const device = chosenDevice();
@@ -59,6 +64,10 @@ const loadVoice = async () => {
     log("WebGPU voice failed (" + error.message + "). Switching to CPU.", "warn");
     $("voice-device").value = "wasm";
     return loadVoice();
+  }
+  if (state.warmed !== voice.ready) {
+    state.warmed = voice.ready;
+    voice.synthesize("Hi.", $("voice-select").value).catch((error) => log("Voice warm-up failed: " + error.message, "warn"));
   }
   $("voice-status").textContent = "Kokoro ready (" + (device === "webgpu" ? "GPU" : "CPU") + ")";
 };
@@ -272,6 +281,7 @@ const runTurn = async (text) => {
   addMessage("user", prompt);
   setStatus("Thinking");
   let answer;
+  const asked = performance.now();
   try {
     answer = await requestAnswer(prompt, $("history-enabled").checked ? state.history.slice(-10) : []);
   } catch (error) {
@@ -285,6 +295,7 @@ const runTurn = async (text) => {
   }
   if (!answer || chatId !== state.chatId) return;
   addMessage("assistant", answer);
+  log("AI replied in " + ((performance.now() - asked) / 1000).toFixed(1) + " s.");
   if ($("history-enabled").checked) {
     state.history.push({ role: "user", content: prompt }, { role: "assistant", content: answer });
     state.history = state.history.slice(-16);
