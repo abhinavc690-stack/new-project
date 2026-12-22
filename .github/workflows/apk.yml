@@ -37,9 +37,9 @@ jobs:
             defaultConfig {
               applicationId 'com.abhinav.talkinghead'
               minSdk 23
-              targetSdk 35
+              targetSdk 34
               versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER'))
-              versionName '1.0'
+              versionName '2.0'
             }
             signingConfigs { release {
               storeFile file('app.p12'); storeType 'PKCS12'; keyAlias 'app'
@@ -47,15 +47,19 @@ jobs:
             } }
             buildTypes { release { signingConfig signingConfigs.release } }
           }
-          dependencies { implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0' }
           END
           cat > android/app/src/main/AndroidManifest.xml <<'END'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET"/>
-            <application android:label="TalkingHead" android:icon="@drawable/ic_launcher">
-              <meta-data android:name="asset_statements" android:value='[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"web","site":"https://talkinghead-abhi.netlify.app"}}]'/>
-              <activity android:name="com.google.androidbrowserhelper.trusted.LauncherActivity" android:exported="true">
-                <meta-data android:name="android.support.customtabs.trusted.DEFAULT_URL" android:value="https://talkinghead-abhi.netlify.app/"/>
+            <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+            <queries>
+              <intent><action android:name="android.speech.RecognitionService"/></intent>
+              <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
+            </queries>
+            <application android:label="TalkingHead" android:icon="@drawable/ic_launcher"
+                android:theme="@android:style/Theme.Material.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true"
+                  android:configChanges="orientation|screenSize|screenLayout|keyboardHidden">
                 <intent-filter>
                   <action android:name="android.intent.action.MAIN"/>
                   <category android:name="android.intent.category.LAUNCHER"/>
@@ -63,6 +67,154 @@ jobs:
               </activity>
             </application>
           </manifest>
+          END
+          mkdir -p android/app/src/main/java/com/abhinav/talkinghead
+          cat > android/app/src/main/java/com/abhinav/talkinghead/MainActivity.java <<'END'
+          package com.abhinav.talkinghead;
+
+          import android.Manifest;
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.content.pm.PackageManager;
+          import android.os.Bundle;
+          import android.speech.RecognitionListener;
+          import android.speech.RecognizerIntent;
+          import android.speech.SpeechRecognizer;
+          import android.speech.tts.TextToSpeech;
+          import android.speech.tts.UtteranceProgressListener;
+          import android.view.WindowManager;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import org.json.JSONObject;
+          import java.util.ArrayList;
+          import java.util.Locale;
+
+          public class MainActivity extends Activity {
+            private static final String HOST = "talkinghead-abhi.netlify.app";
+            private WebView web;
+            private TextToSpeech tts;
+            private SpeechRecognizer recognizer;
+
+            @Override protected void onCreate(Bundle state) {
+              super.onCreate(state);
+              getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+              web = new WebView(this);
+              web.setBackgroundColor(0xFF090D16);
+              WebSettings settings = web.getSettings();
+              settings.setJavaScriptEnabled(true);
+              settings.setDomStorageEnabled(true);
+              settings.setMediaPlaybackRequiresUserGesture(false);
+              web.addJavascriptInterface(new Bridge(), "AndroidSpeech");
+              web.setWebViewClient(new WebViewClient() {
+                // Only our own site may load inside the app. Other links open in the browser.
+                @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                  if (HOST.equals(request.getUrl().getHost())) return false;
+                  try { startActivity(new Intent(Intent.ACTION_VIEW, request.getUrl())); } catch (Exception ignored) { }
+                  return true;
+                }
+              });
+              tts = new TextToSpeech(this, status -> {
+                if (status == TextToSpeech.SUCCESS) tts.setLanguage(Locale.US);
+              });
+              tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                @Override public void onStart(String id) { send("onAndroidVoice", "start", id); }
+                @Override public void onDone(String id) { send("onAndroidVoice", "end", id); }
+                @Override public void onError(String id) { send("onAndroidVoice", "end", id); }
+              });
+              setContentView(web);
+              web.loadUrl("https://" + HOST + "/");
+              if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, 1);
+              }
+            }
+
+            private void send(String function, String type, String value) {
+              String script = "window." + function + " && window." + function + "("
+                  + JSONObject.quote(type) + "," + JSONObject.quote(value) + ")";
+              runOnUiThread(() -> { if (web != null) web.evaluateJavascript(script, null); });
+            }
+
+            private void speechEvent(String type, String value) { send("onAndroidSpeech", type, value); }
+
+            private void release() {
+              if (recognizer != null) { recognizer.cancel(); recognizer.destroy(); recognizer = null; }
+            }
+
+            private void listen(String lang) {
+              release();
+              if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, 1);
+                speechEvent("error", "not-allowed"); speechEvent("end", "");
+                return;
+              }
+              if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                speechEvent("error", "service-not-allowed"); speechEvent("end", "");
+                return;
+              }
+              recognizer = SpeechRecognizer.createSpeechRecognizer(this);
+              recognizer.setRecognitionListener(new RecognitionListener() {
+                public void onReadyForSpeech(Bundle b) { speechEvent("start", ""); speechEvent("soundstart", ""); }
+                public void onResults(Bundle b) { words("final", b); speechEvent("end", ""); }
+                public void onPartialResults(Bundle b) { words("partial", b); }
+                public void onError(int code) {
+                  String name = "network";
+                  if (code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) name = "no-speech";
+                  else if (code == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) name = "not-allowed";
+                  else if (code == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || code == SpeechRecognizer.ERROR_CLIENT) name = "aborted";
+                  speechEvent("error", name); speechEvent("end", "");
+                }
+                public void onBeginningOfSpeech() { }
+                public void onRmsChanged(float level) { }
+                public void onBufferReceived(byte[] buffer) { }
+                public void onEndOfSpeech() { }
+                public void onEvent(int type, Bundle b) { }
+              });
+              Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+              intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+              intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
+              intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+              recognizer.startListening(intent);
+            }
+
+            private void words(String type, Bundle b) {
+              ArrayList<String> list = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+              if (list != null && !list.isEmpty() && !list.get(0).isEmpty()) speechEvent(type, list.get(0));
+            }
+
+            private class Bridge {
+              @JavascriptInterface public void listen(String lang) { runOnUiThread(() -> MainActivity.this.listen(lang)); }
+              @JavascriptInterface public void stopListening() {
+                runOnUiThread(() -> { if (recognizer != null) recognizer.stopListening(); });
+              }
+              @JavascriptInterface public void abortListening() {
+                runOnUiThread(() -> { release(); speechEvent("end", ""); });
+              }
+              @JavascriptInterface public void speak(String text, String id, float volume) {
+                Bundle params = new Bundle();
+                params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume);
+                if (tts.speak(text, TextToSpeech.QUEUE_ADD, params, id) != TextToSpeech.SUCCESS) send("onAndroidVoice", "end", id);
+              }
+              @JavascriptInterface public void stopSpeaking() { tts.stop(); }
+            }
+
+            @Override protected void onPause() {
+              super.onPause();
+              if (recognizer != null) { release(); speechEvent("end", ""); }
+              tts.stop();
+            }
+
+            @Override public void onBackPressed() {
+              if (web.canGoBack()) web.goBack(); else super.onBackPressed();
+            }
+
+            @Override protected void onDestroy() {
+              release(); tts.shutdown(); web.destroy(); web = null;
+              super.onDestroy();
+            }
+          }
           END
       - name: Build
         run: gradle -p android assembleRelease
