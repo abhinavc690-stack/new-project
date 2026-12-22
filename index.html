@@ -1,15 +1,17 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon-180.png">
   <meta name="theme-color" content="#090d16"><meta name="description" content="3D talking AI avatar with free in-browser voice and lip-sync.">
   <title>TalkingHead AI Workbench</title><link rel="stylesheet" href="./styles.css">
   <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/","talkinghead":"https://cdn.jsdelivr.net/npm/@met4citizen/talkinghead@1.8.2/modules/talkinghead.mjs"}}</script>
   <script type="module" src="./app.js"></script>
+  <script type="module" src="./pwa.js"></script>
 </head>
 <body>
 <div class="shell">
-  <header class="topbar"><a class="brand" href="#"><span class="brand-mark">◈</span><span>TalkingHead <b>WORKBENCH</b></span></a><div class="top-meta"><span class="live-dot"></span><span id="connection-label">AI WORKSPACE</span><button class="icon-btn" id="inspector-toggle" title="Toggle inspector">☷</button></div></header>
+  <header class="topbar"><a class="brand" href="#"><span class="brand-mark">◈</span><span>TalkingHead <b>WORKBENCH</b></span></a><div class="top-meta"><span class="live-dot"></span><span id="connection-label">AI WORKSPACE</span><button type="button" class="icon-btn" id="install-app" style="width:auto;padding:0 10px" hidden>Install</button><button class="icon-btn" id="inspector-toggle" title="Toggle inspector">☷</button></div></header>
   <main class="layout">
     <section class="stage-column">
       <div class="stage-head"><div><div class="eyebrow">AVATAR STUDIO / 01</div><h1>Meet your AI assistant.</h1><p>Talk naturally, or type a message to begin.</p></div><span class="pill" id="avatar-state">AVATAR NOT LOADED</span></div>

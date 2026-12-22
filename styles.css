@@ -19,3 +19,8 @@
 #voice-chat{background:var(--cyan);border-color:var(--cyan);color:#09201c;font-weight:800}
 #voice-chat[aria-pressed="true"]{background:#512e3b;border-color:#8c475b;color:#ffc2cc}
 #voice-chat:disabled{opacity:.45;cursor:default}
+
+/* Phone app */
+body{padding-bottom:env(safe-area-inset-bottom)}
+.topbar{padding-top:env(safe-area-inset-top);box-sizing:content-box}
+@media(max-width:760px){.stage{height:52vh;min-height:320px}#prompt,select,.inspector input{font-size:16px}.voice-bar{display:flex;flex-wrap:wrap;gap:8px}.voice-bar button{min-height:44px}}
