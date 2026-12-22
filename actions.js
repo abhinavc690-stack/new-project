@@ -1,3 +1,5 @@
+import { MOVES, startMove, stopMove } from "./moves.js";
+
 // Turns spoken or typed commands ("raise your hand and smile") into avatar actions.
 const RULES = [
   ["gesture", "handup", /^(raise|lift|put up)( up)?( your| the| a)? (right|left) (hand|arm)( up)?$/],
@@ -31,7 +33,11 @@ const RULES = [
   ["animation", "run", /^(run|running|start running)$/],
   ["animation", "walk", /^(walk|walking|start walking)$/],
   ["animation", "dance", /^(dance|dancing|start dancing)$/],
-  ["animation", "jump", /^jump( up)?$/],
+  ["animation", "jump", /^(start )?(jump|jumb|jumping)( up)?$/],
+  ["animation", "squat", /^(do |start )?(a |some )?(squats?|squatting)$/],
+  ["animation", "jacks", /^(do |start )?(some )?jumping jacks?$/],
+  ["animation", "march", /^(do |start )?(march|marching)( in place)?$/],
+  ["animation", "armraise", /^(do |start )?(some )?arm raises?$/],
   ["reset", "", /^(stop|reset)( it| that| running| walking| dancing)?$/]
 ];
 
@@ -60,7 +66,8 @@ const TAGS = {
   wave: ["gesture", "👋"], smile: ["gesture", "😊"], laugh: ["gesture", "😂"], wink: ["gesture", "😉"], nod: ["gesture", "yes"], shake: ["gesture", "no"], kiss: ["gesture", "😘"],
   happy: ["mood", "happy"], angry: ["mood", "angry"], sad: ["mood", "sad"], scared: ["mood", "fear"], love: ["mood", "love"], sleep: ["mood", "sleep"], calm: ["mood", "neutral"],
   sit: ["pose", "sitting"], stand: ["pose", "straight"], kneel: ["pose", "kneel"], turn: ["pose", "turn"], hips: ["pose", "hip"],
-  run: ["animation", "run"], walk: ["animation", "walk"], dance: ["animation", "dance"], jump: ["animation", "jump"], stop: ["reset", ""]
+  run: ["animation", "run"], walk: ["animation", "walk"], dance: ["animation", "dance"], jump: ["animation", "jump"],
+  squat: ["animation", "squat"], jacks: ["animation", "jacks"], march: ["animation", "march"], armraise: ["animation", "armraise"], stop: ["reset", ""]
 };
 
 export function parseReply(answer) {
@@ -90,6 +97,7 @@ export async function runActions(head, actions, view) {
   addHandsUp(head);
   for (const { type, name, mirror } of actions) {
     try {
+      if (type !== "mood") stopMove();
       if (type === "gesture") head.playGesture(name, name.startsWith("hand") ? 10 : 4, mirror);
       else if (type === "stopGesture") head.stopGesture();
       else if (type === "mood") head.setMood(name);
@@ -100,12 +108,12 @@ export async function runActions(head, actions, view) {
         await head.playPose(name, null, 3600);
       } else if (type === "animation") {
         const url = "./animations/" + name + ".fbx";
-        if (!(await fetch(url, { method: "HEAD" })).ok) {
-          problems.push('To "' + name + '", add a Mixamo animation as animations/' + name + ".fbx.");
-          continue;
-        }
+        head.stopGesture();
+        head.stopAnimation();
         head.setView("full");
-        await head.playAnimation(url, null, 10);
+        // A Mixamo file in animations/ is used if there is one, otherwise the built-in movement.
+        if ((await fetch(url, { method: "HEAD" }).catch(() => null))?.ok) await head.playAnimation(url, null, 10);
+        else if (MOVES[name]) startMove(head, name, 30, () => head.setView(view));
       } else if (type === "reset") {
         head.stopGesture();
         head.stopAnimation();
