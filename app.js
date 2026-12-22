@@ -181,7 +181,11 @@ $("camera-view").addEventListener("change", (e) => { if (state.avatarReady) stat
 
 // ---------- AI providers ----------
 const isLocalOrNetlify = () => ["localhost", "127.0.0.1"].includes(location.hostname) || location.hostname.endsWith(".netlify.app");
-const proxyUrl = () => $("proxy-url").value.trim() || (isLocalOrNetlify() ? "/api/groq" : "");
+const proxyUrl = () => {
+  const value = $("proxy-url").value.trim();
+  if (!validProxy(value)) rejectProxy();
+  return $("proxy-url").value.trim() || (isLocalOrNetlify() ? "/api/groq" : "");
+};
 
 const checkProxy = async () => {
   if (state.provider !== "groq") return;
@@ -296,9 +300,20 @@ document.querySelectorAll("[data-provider]").forEach((button) => button.addEvent
   $("ai-status").textContent = state.provider === "echo" ? "Echo (test only)" : "Ollama (local)";
   checkProxy();
 }));
+// Only a web address may be used or stored here. A pasted API key must never
+// be requested as a URL, because that would send it to another server.
+const validProxy = (value) => !value || (!/gsk_/i.test(value) && /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)[:\/]|\/api\/)/i.test(value));
+const rejectProxy = () => {
+  $("proxy-url").value = PROXY_URL;
+  try { localStorage.removeItem("talkinghead_proxy_url"); } catch {}
+  showError("That is not a proxy address, so it was removed. Never paste an API key into this page: put it in Netlify as GROQ_API_KEY. If you pasted a key, delete it in the Groq console and create a new one.");
+};
 try { $("proxy-url").value = localStorage.getItem("talkinghead_proxy_url") || PROXY_URL; } catch { $("proxy-url").value = PROXY_URL; }
+if (!validProxy($("proxy-url").value.trim())) rejectProxy();
 $("proxy-url").addEventListener("change", () => {
-  try { localStorage.setItem("talkinghead_proxy_url", $("proxy-url").value.trim()); } catch {}
+  const value = $("proxy-url").value.trim();
+  if (!validProxy(value)) rejectProxy();
+  else try { localStorage.setItem("talkinghead_proxy_url", value); } catch {}
   checkProxy();
 });
 $("inspector-toggle").addEventListener("click", () => document.querySelector(".layout").classList.toggle("inspector-hidden"));
