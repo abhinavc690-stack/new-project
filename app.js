@@ -304,9 +304,23 @@ const submitPrompt = async (text) => {
   }
 };
 
+const SHUTDOWN = /^\s*((hey|ok|okay|please|now|can you|could you)[,\s]+)*(shut ?down|turn (yourself )?off|switch off|go offline|(stop|end|close|turn off|switch off|shut down)( the| your)? (voice( chat)?|mic(rophone)?|listening))(\s+(now|please))*[.!?]*\s*$/i;
+
 const runTurn = async (text) => {
   const prompt = text.trim();
   if (!prompt || state.busy) return;
+  // "Shut down" ends voice chat and puts the avatar to sleep, without asking the AI.
+  if (SHUTDOWN.test(prompt)) {
+    if (state.voiceChat) setVoiceChat(false);
+    stopSpeaking();
+    $("prompt").value = "";
+    addMessage("user", prompt);
+    addMessage("assistant", "Okay, voice chat is off.");
+    if (state.avatarReady) { state.head.stopGesture(); state.head.setMood("sleep"); }
+    setStatus("Ready");
+    return;
+  }
+  if (state.avatarReady && state.head.moodName === "sleep") state.head.setMood("neutral");
   state.busy = true;
   unlockAudio();
   stopSpeaking();
@@ -322,7 +336,7 @@ const runTurn = async (text) => {
     problems.forEach((p) => log(p, "warn"));
     if (onlyCommands) {
       state.busy = false;
-      addMessage("assistant", problems[0] || "Okay, love.");
+      addMessage("assistant", problems[0] || "Okay.");
       setStatus("Ready");
       if (actions.some((x) => x.name === "😂")) await speak("Ha ha ha ha!");
       return;
@@ -344,7 +358,7 @@ const runTurn = async (text) => {
   }
   if (!answer || chatId !== state.chatId) return;
   const reply = parseReply(answer);
-  addMessage("assistant", reply.text || "Okay, love.");
+  addMessage("assistant", reply.text || "Okay.");
   // Skip the AI's tags if the request was already carried out above.
   if (!actions.length && reply.actions.length && state.avatarReady) {
     (await runActions(state.head, reply.actions, $("camera-view").value)).forEach((p) => log(p, "warn"));
@@ -425,6 +439,7 @@ const setVoiceChat = (on) => {
   if (on) {
     showError("");
     stopSpeaking();
+    if (state.avatarReady && state.head.moodName === "sleep") state.head.setMood("neutral");
     loadVoice().catch((error) => showError("Voice failed to load: " + error.message));
     log("Voice chat on. Speak after the status shows LISTENING.");
     startListening();
@@ -459,7 +474,6 @@ if (SpeechRecognition) {
     state.heard = finalText ? "" : interim;
     if (!finalText) return;
     state.micFails = 0;
-    if (state.voiceChat && /^\s*stop listening[.!]?\s*$/i.test(finalText)) { $("prompt").value = ""; return setVoiceChat(false); }
     submitPrompt(finalText);
   };
   state.recognition.onerror = (e) => {
