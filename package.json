@@ -1,0 +1,14 @@
+{
+  "name": "talkinghead-ai-workbench",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Local-first 3D talking avatar and AI assistant workbench",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test tests/unit.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

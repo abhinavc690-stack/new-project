@@ -1,0 +1,11 @@
+node_modules/
+.env
+*.log
+.DS_Store
+Thumbs.db
+# Keep large/private avatar files local unless you intentionally want to publish them.
+avatar.glb
+avatars/
+.netlify/
+dist/
+_site/

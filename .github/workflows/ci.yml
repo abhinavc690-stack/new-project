@@ -1,0 +1,21 @@
+name: Validate Workbench
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check JavaScript syntax
+        run: |
+          for f in app.js voice.js avatar-check.js config.js server.mjs netlify/functions/groq.mjs; do node --check "$f"; done
+      - name: Test the proxy and text splitting
+        run: node --test tests/unit.test.mjs
+      - name: Verify the site builds
+        run: sh build.sh _site && test -s _site/index.html
