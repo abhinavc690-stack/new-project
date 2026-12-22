@@ -77,6 +77,11 @@ const play = async (clip, turn) => {
   if (ctx.state !== "running") throw new Error("The browser blocked sound. Click anywhere on the page and send again.");
   const audio = await ctx.decodeAudioData(clip.audio);
   if (turn !== state.turn) return;
+  const samples = audio.getChannelData(0);
+  let peak = 0;
+  for (const v of samples) peak = Math.max(peak, Math.abs(v));
+  log("Audio: " + audio.duration.toFixed(1) + " s, loudness " + peak.toFixed(2) + ", " + (clip.visemes?.length || 0) + " mouth shapes, sound system " + ctx.state + (state.muted ? ", MUTED" : "") + ".");
+  if (!(peak > 0.001)) throw new Error("The voice model produced silent audio. Try the other voice engine under Voice & Lip-sync.");
   if (state.avatarReady) {
     state.head.speakAudio({ ...clip, audio }, { lipsyncLang: "en" });
   } else {
@@ -99,7 +104,7 @@ const browserSpeak = (text) => {
 const speak = async (text) => {
   stopSpeaking();
   const turn = state.turn;
-  if (!$("tts-enabled").checked) return;
+  if (!$("tts-enabled").checked) { log("Not speaking: the Speak responses switch is off.", "warn"); return; }
   try {
     setStatus("Preparing voice");
     await loadVoice();
@@ -108,7 +113,10 @@ const speak = async (text) => {
     for (const sentence of splitSentences(text)) {
       if (turn !== state.turn) return;
       setStatus("Generating speech");
+      log("Generating speech (" + sentence.length + " characters)…");
+      const started = performance.now();
       const clip = await voice.synthesize(sentence, $("voice-select").value);
+      log("Speech generated in " + ((performance.now() - started) / 1000).toFixed(1) + " s.");
       if (turn !== state.turn) return;
       setStatus("Speaking");
       await play(clip, turn);
