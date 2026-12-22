@@ -4,7 +4,7 @@ import { PROXY_URL } from "./config.js";
 
 const SAMPLE_AVATAR = "https://cdn.jsdelivr.net/gh/met4citizen/TalkingHead@v1.7.0/avatars/brunette.glb";
 const $ = (id) => document.getElementById(id);
-const state = { head: null, avatarReady: false, loadingAvatar: false, avatarUrl: null, provider: "groq", history: [], busy: false, muted: false, turn: 0, chatId: 0, source: null, recognition: null, listening: false };
+const state = { head: null, avatarReady: false, loadingAvatar: false, avatarUrl: null, provider: "groq", history: [], busy: false, muted: false, turn: 0, chatId: 0, source: null, recognition: null, listening: false, voiceChat: false, turns: 0, micFails: 0 };
 
 // Older versions saved the Groq key in the browser. Remove it.
 try { localStorage.removeItem("talkinghead_groq_key"); } catch {}
@@ -95,11 +95,13 @@ const play = async (clip, turn) => {
   }
 };
 
-const browserSpeak = (text) => {
-  if (!window.speechSynthesis || state.muted) return;
+const browserSpeak = (text) => new Promise((resolve) => {
+  if (!window.speechSynthesis || state.muted) return resolve();
   speechSynthesis.cancel();
-  speechSynthesis.speak(new SpeechSynthesisUtterance(text));
-};
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.onend = utterance.onerror = () => resolve();
+  speechSynthesis.speak(utterance);
+});
 
 const speak = async (text) => {
   stopSpeaking();
@@ -127,7 +129,7 @@ const speak = async (text) => {
     if (turn !== state.turn) return;
     showError("Voice failed: " + error.message + " Using the browser voice without lip-sync.");
     setStatus("Voice error");
-    browserSpeak(text);
+    await browserSpeak(text);
   }
 };
 
@@ -247,6 +249,18 @@ const addMessage = (role, text) => {
 };
 
 const submitPrompt = async (text) => {
+  if (!text.trim() || state.busy) return;
+  state.turns++;
+  if (state.listening) state.recognition.abort();
+  try {
+    await runTurn(text);
+  } finally {
+    state.turns--;
+    listenAgain();
+  }
+};
+
+const runTurn = async (text) => {
   const prompt = text.trim();
   if (!prompt || state.busy) return;
   state.busy = true;
@@ -328,11 +342,38 @@ $("inspector-toggle").addEventListener("click", () => document.querySelector(".l
 
 // ---------- Microphone ----------
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+const startListening = () => {
+  if (!state.recognition || state.listening) return;
+  state.recognition.lang = $("mic-lang").value;
+  try { state.recognition.start(); state.listening = true; } catch (e) { log(e.message, "warn"); }
+};
+// Hands-free mode: listen whenever nobody else is talking.
+function listenAgain() {
+  setTimeout(() => { if (state.voiceChat && !state.turns) startListening(); }, 500);
+}
+const setVoiceChat = (on) => {
+  state.voiceChat = on;
+  state.micFails = 0;
+  $("voice-chat").textContent = on ? "END VOICE CHAT" : "START VOICE CHAT";
+  $("voice-chat").setAttribute("aria-pressed", String(on));
+  if (on) {
+    showError("");
+    stopSpeaking();
+    loadVoice().catch((error) => showError("Voice failed to load: " + error.message));
+    log("Voice chat on. Speak after the status shows LISTENING.");
+    startListening();
+  } else {
+    state.recognition?.abort();
+    if ($("runtime-status").textContent === "LISTENING") setStatus("Ready");
+    log("Voice chat off.");
+  }
+};
+
 if (SpeechRecognition) {
   state.recognition = new SpeechRecognition();
-  state.recognition.lang = "en-US";
   state.recognition.interimResults = true;
-  state.recognition.onstart = () => { state.listening = true; $("mic-btn").classList.add("recording"); $("mic-btn").textContent = "■"; setStatus("Listening"); };
+  state.recognition.onstart = () => { $("mic-btn").classList.add("recording"); $("mic-btn").textContent = "■"; setStatus("Listening"); };
   state.recognition.onresult = (e) => {
     let finalText = "", interim = "";
     for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -340,20 +381,42 @@ if (SpeechRecognition) {
       else interim += e.results[i][0].transcript;
     }
     $("prompt").value = finalText || interim;
-    if (finalText) submitPrompt(finalText);
+    if (!finalText) return;
+    state.micFails = 0;
+    if (state.voiceChat && /^\s*stop listening[.!]?\s*$/i.test(finalText)) { $("prompt").value = ""; return setVoiceChat(false); }
+    submitPrompt(finalText);
   };
-  state.recognition.onerror = (e) => { log("Speech recognition: " + e.error, "warn"); setStatus("Microphone issue"); };
-  state.recognition.onend = () => { state.listening = false; $("mic-btn").classList.remove("recording"); $("mic-btn").textContent = "♩"; if ($("runtime-status").textContent === "LISTENING") setStatus("Ready"); };
+  state.recognition.onerror = (e) => {
+    if (e.error === "no-speech" || e.error === "aborted") return;
+    log("Speech recognition: " + e.error, "warn");
+    const blocked = ["not-allowed", "service-not-allowed", "audio-capture", "language-not-supported"].includes(e.error);
+    if (blocked || ++state.micFails >= 3) {
+      if (state.voiceChat) setVoiceChat(false);
+      showError(e.error === "not-allowed" ? "Microphone blocked. Click the icon next to the address bar, allow the microphone, then try again." : "Voice input failed (" + e.error + "). Check your microphone and internet connection.");
+    }
+  };
+  state.recognition.onend = () => {
+    state.listening = false;
+    $("mic-btn").classList.remove("recording");
+    $("mic-btn").textContent = "♩";
+    if ($("runtime-status").textContent === "LISTENING") setStatus("Ready");
+    listenAgain();
+  };
+  if (["en-IN", "en-GB", "en-US"].includes(navigator.language)) $("mic-lang").value = navigator.language;
 } else {
   $("mic-btn").disabled = true;
-  $("mic-btn").title = "Speech recognition is not supported in this browser";
+  $("voice-chat").disabled = true;
+  $("mic-btn").title = $("voice-chat").title = "Speech recognition is not supported in this browser. Use Chrome or Edge.";
 }
 $("mic-btn").addEventListener("click", () => {
-  if (!state.recognition) return;
-  if (state.listening) return state.recognition.stop();
+  if (state.listening) {
+    if (state.voiceChat) return setVoiceChat(false);
+    return state.recognition.stop();
+  }
   stopSpeaking();
-  try { state.recognition.start(); } catch (e) { log(e.message, "warn"); }
+  startListening();
 });
+$("voice-chat").addEventListener("click", () => setVoiceChat(!state.voiceChat));
 
 checkProxy();
 log("Workbench ready. Load an avatar to begin.");

@@ -15,3 +15,7 @@
 .messages{height:220px}
 .provider-options.hidden{display:none}
 @media(max-width:760px){.stage{height:420px}}
+
+#voice-chat{background:var(--cyan);border-color:var(--cyan);color:#09201c;font-weight:800}
+#voice-chat[aria-pressed="true"]{background:#512e3b;border-color:#8c475b;color:#ffc2cc}
+#voice-chat:disabled{opacity:.45;cursor:default}

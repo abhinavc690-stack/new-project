@@ -26,7 +26,7 @@ The origin check stops other websites' pages from using the proxy, but a script 
 
 1. Load a `.glb` avatar, or press **Load sample avatar**.
 2. Wait for **Kokoro ready**. The first download is about 92 MB.
-3. Type a message and press **Send**.
+3. Type a message and press **Send**, or press **Start voice chat** and just talk (Chrome or Edge). Say "stop listening" or press **End voice chat** to finish. The browser may send microphone audio to its vendor for recognition.
 
 ## Avatar requirements
 
