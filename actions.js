@@ -1,6 +1,7 @@
 // Turns spoken or typed commands ("raise your hand and smile") into avatar actions.
 const RULES = [
-  ["gesture", "handup", /^(raise|lift|put up)( up)?( your| the| a)?( right| left)? hands?( up)?$|^hands? up$/],
+  ["gesture", "handup", /^(raise|lift|put up)( up)?( your| the| a)? (right|left) (hand|arm)( up)?$/],
+  ["gesture", "handsup", /^(raise|rase|lift|put up)( up)?( your| the| both| both your| both of your)? (hands?|arms?)( up)?$|^(both )?hands? up$/],
   ["stopGesture", "", /^(lower|put down|drop)( your| the)? hands?( down)?$|^hands? down$/],
   ["gesture", "thumbup", /^(give( me)?( a)? )?thumbs? up$/],
   ["gesture", "thumbdown", /^(give( me)?( a)? )?thumbs? down$/],
@@ -46,18 +47,50 @@ export function parseActions(text) {
     const phrase = part.replace(LEAD, "").replace(/\s+(please|now)$/, "").trim();
     if (!phrase) continue;
     const rule = RULES.find((r) => r[2].test(phrase)) || RULES.find((r) => r[2].test(phrase.replace(BE, "")));
-    if (rule) actions.push({ type: rule[0], name: rule[1], mirror: /\bright hand/.test(phrase) });
+    if (rule) actions.push({ type: rule[0], name: rule[1], mirror: /\bright (hand|arm)/.test(phrase) });
     else unknown++;
   }
   return { actions, onlyCommands: actions.length > 0 && !unknown };
 }
 
+// The AI marks movements in its reply as [tags], so any wording of a request works.
+const TAGS = {
+  handsup: ["gesture", "handsup"], lefthand: ["gesture", "handup"], righthand: ["gesture", "handup", true], handsdown: ["stopGesture", ""],
+  thumbsup: ["gesture", "thumbup"], thumbsdown: ["gesture", "thumbdown"], namaste: ["gesture", "namaste"], shrug: ["gesture", "shrug"],
+  wave: ["gesture", "👋"], smile: ["gesture", "😊"], laugh: ["gesture", "😂"], wink: ["gesture", "😉"], nod: ["gesture", "yes"], shake: ["gesture", "no"], kiss: ["gesture", "😘"],
+  happy: ["mood", "happy"], angry: ["mood", "angry"], sad: ["mood", "sad"], scared: ["mood", "fear"], love: ["mood", "love"], sleep: ["mood", "sleep"], calm: ["mood", "neutral"],
+  sit: ["pose", "sitting"], stand: ["pose", "straight"], kneel: ["pose", "kneel"], turn: ["pose", "turn"], hips: ["pose", "hip"],
+  run: ["animation", "run"], walk: ["animation", "walk"], dance: ["animation", "dance"], jump: ["animation", "jump"], stop: ["reset", ""]
+};
+
+export function parseReply(answer) {
+  const actions = [];
+  const text = answer.replace(/\[([a-z]+)\](?!\()/gi, (match, tag) => {
+    const found = TAGS[tag.toLowerCase()];
+    if (!found) return match;
+    actions.push({ type: found[0], name: found[1], mirror: Boolean(found[2]) });
+    return "";
+  }).replace(/\s{2,}/g, " ").trim();
+  return { text, actions };
+}
+
+// The library only has a one-hand raise. Build a two-hand one by mirroring it.
+function addHandsUp(head) {
+  const one = head.gestureTemplates?.handup;
+  if (!one || head.gestureTemplates.handsup) return;
+  const flip = (v) => (Array.isArray(v) ? [-v[1], -v[0], ...v.slice(2)] : -v);
+  const both = { ...one };
+  for (const [key, r] of Object.entries(one)) both[key.replace("Left", "Right")] = { x: r.x, y: flip(r.y), z: flip(r.z) };
+  head.gestureTemplates.handsup = both;
+}
+
 // Returns a list of problems to show in the log.
 export async function runActions(head, actions, view) {
   const problems = [];
+  addHandsUp(head);
   for (const { type, name, mirror } of actions) {
     try {
-      if (type === "gesture") head.playGesture(name, name === "handup" ? 10 : 4, mirror);
+      if (type === "gesture") head.playGesture(name, name.startsWith("hand") ? 10 : 4, mirror);
       else if (type === "stopGesture") head.stopGesture();
       else if (type === "mood") head.setMood(name);
       else if (type === "pose") {

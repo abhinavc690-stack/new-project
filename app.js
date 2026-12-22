@@ -1,7 +1,7 @@
 import { Voice, splitSentences } from "./voice.js";
 import { checkAvatar } from "./avatar-check.js";
 import { PROXY_URL } from "./config.js";
-import { parseActions, runActions } from "./actions.js";
+import { parseActions, parseReply, runActions } from "./actions.js";
 
 const SAMPLE_AVATAR = "https://cdn.jsdelivr.net/gh/met4citizen/TalkingHead@v1.7.0/avatars/brunette.glb";
 const $ = (id) => document.getElementById(id);
@@ -180,6 +180,9 @@ const createHead = async () => {
   const { TalkingHead } = await import("talkinghead");
   state.head = new TalkingHead($("avatar"), { cameraView: $("camera-view").value, lipsyncModules: ["en"], audioCtx: getAudio() });
   state.head.setMixerGain(state.muted ? 0 : 1);
+  // Keep talking-hand movements from cancelling a requested gesture.
+  const talkingHands = state.head.speakWithHands.bind(state.head);
+  state.head.speakWithHands = (...args) => { if (!state.head.gesture) talkingHands(...args); };
   return state.head;
 };
 
@@ -319,7 +322,7 @@ const runTurn = async (text) => {
     problems.forEach((p) => log(p, "warn"));
     if (onlyCommands) {
       state.busy = false;
-      addMessage("assistant", problems[0] || "Okay.");
+      addMessage("assistant", problems[0] || "Okay, love.");
       setStatus("Ready");
       if (actions.some((x) => x.name === "😂")) await speak("Ha ha ha ha!");
       return;
@@ -340,12 +343,17 @@ const runTurn = async (text) => {
     state.busy = false;
   }
   if (!answer || chatId !== state.chatId) return;
-  addMessage("assistant", answer);
+  const reply = parseReply(answer);
+  addMessage("assistant", reply.text || "Okay, love.");
+  // Skip the AI's tags if the request was already carried out above.
+  if (!actions.length && reply.actions.length && state.avatarReady) {
+    (await runActions(state.head, reply.actions, $("camera-view").value)).forEach((p) => log(p, "warn"));
+  }
   if ($("history-enabled").checked) {
     state.history.push({ role: "user", content: prompt }, { role: "assistant", content: answer });
     state.history = state.history.slice(-16);
   }
-  await speak(answer);
+  await speak(reply.text);
 };
 
 $("prompt").addEventListener("focus", prepareVoice);
