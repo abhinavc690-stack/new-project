@@ -4,3 +4,10 @@
 
 [functions]
   directory = "netlify/functions"
+
+# Lets the in-browser voice use several CPU cores.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Cross-Origin-Opener-Policy = "same-origin"
+    Cross-Origin-Embedder-Policy = "credentialless"

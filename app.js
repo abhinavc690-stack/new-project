@@ -48,6 +48,7 @@ const chosenDevice = () => $("voice-device").value;
 
 const loadVoice = async () => {
   const device = chosenDevice();
+  if (device === "browser") { $("voice-status").textContent = "Instant (browser)"; return; }
   if (!voice.ready || voice.device !== device) {
     $("voice-status").textContent = "Loading…";
     log("Loading the free Kokoro voice (" + (device === "webgpu" ? "about 330 MB, GPU" : "about 92 MB, CPU") + "). The first time takes a while.");
@@ -109,10 +110,43 @@ const browserSpeak = (text) => new Promise((resolve) => {
   speechSynthesis.speak(utterance);
 });
 
+// The browser's own voice starts at once. It gives no audio data, so the mouth
+// movement is estimated from the words and driven by a silent clip.
+const instantSpeak = async (text, turn) => {
+  const voices = speechSynthesis.getVoices();
+  const english = voices.filter((v) => v.lang.startsWith("en"));
+  const picked = english.find((v) => v.localService && /female|zira|heera|samantha/i.test(v.name)) || english.find((v) => v.localService) || english[0];
+  for (const sentence of splitSentences(text)) {
+    if (turn !== state.turn) return;
+    await new Promise((resolve) => {
+      const utterance = new SpeechSynthesisUtterance(sentence);
+      if (picked) utterance.voice = picked;
+      utterance.volume = state.muted ? 0 : 1;
+      const words = sentence.split(" ");
+      const wdurations = words.map((w) => 90 + w.length * 55);
+      const wtimes = wdurations.map((_, i) => wdurations.slice(0, i).reduce((x, y) => x + y, 0));
+      // Never wait forever: some browsers do not report the end of speech.
+      const guard = setTimeout(resolve, 4000 + sentence.length * 120);
+      utterance.onstart = () => {
+        setStatus("Speaking");
+        if (!state.avatarReady || turn !== state.turn) return;
+        const ctx = getAudio();
+        const length = wtimes.at(-1) + wdurations.at(-1);
+        const audio = ctx.createBuffer(1, Math.ceil(length / 1000 * ctx.sampleRate), ctx.sampleRate);
+        state.head.speakAudio({ audio, words, wtimes, wdurations }, { lipsyncLang: "en" });
+      };
+      utterance.onend = utterance.onerror = () => { clearTimeout(guard); state.head?.stopSpeaking(); resolve(); };
+      speechSynthesis.speak(utterance);
+    });
+  }
+  if (turn === state.turn) setStatus("Ready");
+};
+
 const speak = async (text) => {
   stopSpeaking();
   const turn = state.turn;
   if (!$("tts-enabled").checked) { log("Not speaking: the Speak responses switch is off.", "warn"); return; }
+  if (chosenDevice() === "browser" && window.speechSynthesis) return instantSpeak(text, turn);
   try {
     setStatus("Preparing voice");
     await loadVoice();
@@ -417,8 +451,8 @@ if (SpeechRecognition) {
     if (heard) { state.micFails = 0; submitPrompt(heard); }
     else listenAgain();
   };
-  if (["en-IN", "en-GB", "en-US"].includes(navigator.language)) $("mic-lang").value = navigator.language;
-  else if (navigator.language.endsWith("-IN")) $("mic-lang").value = "en-IN";
+  if (["en-IN", "en-GB"].includes(navigator.language)) $("mic-lang").value = navigator.language;
+  else if (navigator.language.endsWith("-IN") || Intl.DateTimeFormat().resolvedOptions().timeZone === "Asia/Kolkata") $("mic-lang").value = "en-IN";
 } else {
   $("mic-btn").disabled = true;
   $("voice-chat").disabled = true;
