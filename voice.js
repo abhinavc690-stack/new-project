@@ -41,7 +41,7 @@ export class Voice {
     if (this.ready && device === this.device) return this.ready;
     this.reset();
     this.device = device;
-    this.ready = this.start(device).catch((error) => { this.reset(); throw error; });
+    this.ready = this.start(device).then(() => this.warmUp()).catch((error) => { this.reset(); throw error; });
     return this.ready;
   }
 
@@ -101,6 +101,16 @@ export class Voice {
   // Returns {audio: ArrayBuffer (WAV), words, wtimes, wdurations, visemes, vtimes, vdurations}
   async synthesize(text, voice = "af_bella") {
     await this.load();
+    return this.request(text, voice);
+  }
+
+  // The first synthesis is much slower than later ones, so do it before it is needed.
+  async warmUp() {
+    await this.request("Hello.", "af_bella").catch(() => {});
+    if (!this.worker) throw new Error("Voice engine stopped while warming up.");
+  }
+
+  request(text, voice) {
     return new Promise((resolve, reject) => {
       const id = this.nextId++;
       const timer = setTimeout(() => this.reset(new Error("Speech synthesis timed out.")), SYNTH_TIMEOUT_MS);
@@ -138,6 +148,12 @@ export function splitSentences(text, max = 220) {
       part = part.slice(cut).trim();
     }
     if (part) chunks.push(part);
+  }
+  // Cut a long opening sentence at a comma so the avatar starts talking sooner.
+  const comma = chunks[0]?.length > 70 && chunks[0].slice(20, 100).match(/[,—]\s/);
+  if (comma) {
+    const cut = 20 + comma.index + 1;
+    chunks.splice(0, 1, chunks[0].slice(0, cut), chunks[0].slice(cut).trim());
   }
   return chunks;
 }

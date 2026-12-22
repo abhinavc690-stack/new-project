@@ -4,7 +4,7 @@ import { PROXY_URL } from "./config.js";
 
 const SAMPLE_AVATAR = "https://cdn.jsdelivr.net/gh/met4citizen/TalkingHead@v1.7.0/avatars/brunette.glb";
 const $ = (id) => document.getElementById(id);
-const state = { head: null, avatarReady: false, loadingAvatar: false, avatarUrl: null, provider: "groq", history: [], busy: false, muted: false, turn: 0, chatId: 0, source: null, recognition: null, listening: false, voiceChat: false, turns: 0, micFails: 0 };
+const state = { head: null, avatarReady: false, loadingAvatar: false, avatarUrl: null, provider: "groq", history: [], busy: false, muted: false, turn: 0, chatId: 0, recognition: null, listening: false, voiceChat: false, turns: 0, micFails: 0, heard: "", sources: [], audioEnd: 0 };
 
 // Older versions saved the Groq key in the browser. Remove it.
 try { localStorage.removeItem("talkinghead_groq_key"); } catch {}
@@ -63,14 +63,20 @@ const loadVoice = async () => {
   $("voice-status").textContent = "Kokoro ready (" + (device === "webgpu" ? "GPU" : "CPU") + ")";
 };
 
+const prepareVoice = () => {
+  if ($("tts-enabled").checked && !voice.ready) loadVoice().catch((error) => log("Voice failed to load: " + error.message, "warn"));
+};
+
 const stopSpeaking = () => {
   state.turn++;
   state.head?.stopSpeaking();
-  try { state.source?.stop(); } catch {}
+  for (const source of state.sources) { try { source.stop(); } catch {} }
+  state.sources = [];
+  state.audioEnd = 0;
   window.speechSynthesis?.cancel();
 };
 
-// Resolves when the clip has finished playing.
+// Queues the clip and returns at once.
 const play = async (clip, turn) => {
   const ctx = getAudio();
   if (ctx.state !== "running") await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1000))]);
@@ -85,13 +91,13 @@ const play = async (clip, turn) => {
   if (state.avatarReady) {
     state.head.speakAudio({ ...clip, audio }, { lipsyncLang: "en" });
   } else {
-    await new Promise((resolve) => {
-      state.source = ctx.createBufferSource();
-      state.source.buffer = audio;
-      state.source.connect(gain);
-      state.source.onended = resolve;
-      state.source.start();
-    });
+    const source = ctx.createBufferSource();
+    source.buffer = audio;
+    source.connect(gain);
+    const startAt = Math.max(ctx.currentTime, state.audioEnd);
+    source.start(startAt);
+    state.audioEnd = startAt + audio.duration;
+    state.sources.push(source);
   }
 };
 
@@ -123,7 +129,7 @@ const speak = async (text) => {
       setStatus("Speaking");
       await play(clip, turn);
     }
-    while (turn === state.turn && state.head?.isSpeaking) await new Promise((r) => setTimeout(r, 200));
+    while (turn === state.turn && (state.head?.isSpeaking || audioCtx?.currentTime < state.audioEnd)) await new Promise((r) => setTimeout(r, 200));
     if (turn === state.turn) setStatus("Ready");
   } catch (error) {
     if (turn !== state.turn) return;
@@ -251,7 +257,7 @@ const addMessage = (role, text) => {
 const submitPrompt = async (text) => {
   if (!text.trim() || state.busy) return;
   state.turns++;
-  if (state.listening) state.recognition.abort();
+  if (state.listening) { state.heard = ""; state.recognition.abort(); }
   try {
     await runTurn(text);
   } finally {
@@ -271,6 +277,7 @@ const runTurn = async (text) => {
   $("prompt").value = "";
   addMessage("user", prompt);
   setStatus("Thinking");
+  prepareVoice(); // load while the AI is thinking, not after
   let answer;
   try {
     answer = await requestAnswer(prompt, $("history-enabled").checked ? state.history.slice(-10) : []);
@@ -292,6 +299,7 @@ const runTurn = async (text) => {
   await speak(answer);
 };
 
+$("prompt").addEventListener("focus", prepareVoice);
 $("chat-form").addEventListener("submit", (e) => { e.preventDefault(); submitPrompt($("prompt").value); });
 $("clear-chat").addEventListener("click", () => {
   stopSpeaking();
@@ -364,6 +372,7 @@ const setVoiceChat = (on) => {
     log("Voice chat on. Speak after the status shows LISTENING.");
     startListening();
   } else {
+    state.heard = "";
     state.recognition?.abort();
     if ($("runtime-status").textContent === "LISTENING") setStatus("Ready");
     log("Voice chat off.");
@@ -373,7 +382,7 @@ const setVoiceChat = (on) => {
 if (SpeechRecognition) {
   state.recognition = new SpeechRecognition();
   state.recognition.interimResults = true;
-  state.recognition.onstart = () => { $("mic-btn").classList.add("recording"); $("mic-btn").textContent = "■"; setStatus("Listening"); };
+  state.recognition.onstart = () => { state.heard = ""; $("mic-btn").classList.add("recording"); $("mic-btn").textContent = "■"; setStatus("Listening"); };
   state.recognition.onresult = (e) => {
     let finalText = "", interim = "";
     for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -381,12 +390,14 @@ if (SpeechRecognition) {
       else interim += e.results[i][0].transcript;
     }
     $("prompt").value = finalText || interim;
+    state.heard = finalText ? "" : interim;
     if (!finalText) return;
     state.micFails = 0;
     if (state.voiceChat && /^\s*stop listening[.!]?\s*$/i.test(finalText)) { $("prompt").value = ""; return setVoiceChat(false); }
     submitPrompt(finalText);
   };
   state.recognition.onerror = (e) => {
+    if (e.error !== "no-speech") state.heard = "";
     if (e.error === "no-speech" || e.error === "aborted") return;
     log("Speech recognition: " + e.error, "warn");
     const blocked = ["not-allowed", "service-not-allowed", "audio-capture", "language-not-supported"].includes(e.error);
@@ -400,9 +411,14 @@ if (SpeechRecognition) {
     $("mic-btn").classList.remove("recording");
     $("mic-btn").textContent = "♩";
     if ($("runtime-status").textContent === "LISTENING") setStatus("Ready");
-    listenAgain();
+    // Some browsers (often on Android) stop without marking the words as final. Send them anyway.
+    const heard = state.heard.trim();
+    state.heard = "";
+    if (heard) { state.micFails = 0; submitPrompt(heard); }
+    else listenAgain();
   };
   if (["en-IN", "en-GB", "en-US"].includes(navigator.language)) $("mic-lang").value = navigator.language;
+  else if (navigator.language.endsWith("-IN")) $("mic-lang").value = "en-IN";
 } else {
   $("mic-btn").disabled = true;
   $("voice-chat").disabled = true;
