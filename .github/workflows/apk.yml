@@ -117,7 +117,7 @@ jobs:
                 }
               });
               tts = new TextToSpeech(this, status -> {
-                if (status == TextToSpeech.SUCCESS) tts.setLanguage(Locale.US);
+                if (status == TextToSpeech.SUCCESS) { tts.setLanguage(Locale.US); tts.setPitch(0.75f); }
               });
               tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                 @Override public void onStart(String id) { send("onAndroidVoice", "start", id); }

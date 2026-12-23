@@ -116,12 +116,16 @@ const browserSpeak = (text) => new Promise((resolve) => {
 const instantSpeak = async (text, turn) => {
   const voices = speechSynthesis.getVoices();
   const english = voices.filter((v) => v.lang.startsWith("en"));
-  const picked = english.find((v) => v.localService && /female|zira|heera|samantha/i.test(v.name)) || english.find((v) => v.localService) || english[0];
+  // Male voices by name (\b keeps "female" from matching "male").
+  const male = english.filter((v) => /\b(male|david|mark|ravi|prabhat|guy|george|ryan|daniel|alex|aaron|arthur|james|andrew|brian|christopher|eric)\b/i.test(v.name));
+  const picked = male.find((v) => v.localService) || male[0] || english.find((v) => v.localService) || english[0];
   for (const sentence of splitSentences(text)) {
     if (turn !== state.turn) return;
     await new Promise((resolve) => {
       const utterance = new SpeechSynthesisUtterance(sentence);
       if (picked) utterance.voice = picked;
+      // Phones often do not name their voices: lower the pitch so it still sounds male.
+      if (!male.length) utterance.pitch = 0.75;
       utterance.volume = state.muted ? 0 : 1;
       const words = sentence.split(" ");
       const wdurations = words.map((w) => 90 + w.length * 55);
@@ -196,8 +200,12 @@ const loadAvatar = async (url, name) => {
     const head = await createHead();
     let warnings = [];
     $("stage-hint").classList.add("hidden");
+    // The bundled avatar keeps its arms relaxed: hand-on-hip and hands-behind-back poses tear its clothes.
+    state.poses = state.poses || { ...head.poseTemplates };
+    for (const key of ["side", "hip", "turn", "back", "wide", "bend", "oneknee"])
+      head.poseTemplates[key] = url === "./avatar.glb" ? state.poses.straight : state.poses[key];
     await head.showAvatar(
-      { url, body: "F", avatarMood: "neutral", lipsyncLang: "en" },
+      { url, body: "M", avatarMood: "neutral", lipsyncLang: "en" },
       (e) => { if (e.lengthComputable) setStatus("Loading avatar " + Math.round(e.loaded / e.total * 100) + "%"); },
       (gltf) => { warnings = checkAvatar(gltf, head.posePropNames); }
     );

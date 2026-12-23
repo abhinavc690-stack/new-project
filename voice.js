@@ -99,14 +99,14 @@ export class Voice {
   }
 
   // Returns {audio: ArrayBuffer (WAV), words, wtimes, wdurations, visemes, vtimes, vdurations}
-  async synthesize(text, voice = "af_bella") {
+  async synthesize(text, voice = "am_michael") {
     await this.load();
     return this.request(text, voice);
   }
 
   // The first synthesis is much slower than later ones, so do it before it is needed.
   async warmUp() {
-    await this.request("Hello.", "af_bella").catch(() => {});
+    await this.request("Hello.", "am_michael").catch(() => {});
     if (!this.worker) throw new Error("Voice engine stopped while warming up.");
   }
 
